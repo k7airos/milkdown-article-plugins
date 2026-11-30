@@ -1,5 +1,12 @@
 import { $remark } from "@milkdown/kit/utils";
 
+/** Escape unescaped `]` and `|` inside inline kbd/badge marker text. */
+export function escapeInlineMarkerText(text: string): string {
+  return text.replace(/(\\*)(]|(\|))/g, (match, slashes: string, ch: string) =>
+    slashes.length % 2 === 1 ? match : `${slashes}\\${ch}`,
+  );
+}
+
 /** 保存组件标记，避免编辑后的 Markdown 丢失类型和标题。 */
 export function remarkArticleSerialization(this: any) {
   const data = this.data();
@@ -18,9 +25,9 @@ export function remarkArticleSerialization(this: any) {
       articleCard: (node: any, _parent: any, state: any, info: any) =>
         block(node, state, info, node.cardType === "cta" ? "CTA" : "INTRO"),
       kbd: (node: any, _parent: any, state: any, info: any) =>
-        `[[kbd:${phrasing(node, state, info)}]]`,
+        `[[kbd:${escapeInlineMarkerText(phrasing(node, state, info))}]]`,
       badge: (node: any, _parent: any, state: any, info: any) =>
-        `[badge:${node.badgeType}|${phrasing(node, state, info)}]`,
+        `[badge:${node.badgeType}|${escapeInlineMarkerText(phrasing(node, state, info))}]`,
     },
   });
 }

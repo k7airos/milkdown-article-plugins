@@ -8,6 +8,7 @@ import { getCombinedMilkdownPlugins } from "./registry";
 import { createArticleNodeView } from "./editor-view";
 import { calloutWechatRenderer } from "./builtin-callout";
 import { articleCardWechatRenderer } from "./builtin-article-cards";
+import { escapeInlineMarkerText } from "./serialization";
 
 /** 使用真实插件、Schema 和转换器检查保存后重新打开。 */
 export async function createArticleCodec() {
@@ -96,4 +97,34 @@ test("shows a non-editable component heading without mixing it into the saved bo
   } finally {
     globalThis.document = previous;
   }
+});
+
+test("escapes ] and | inside kbd and badge text on serialization", async () => {
+  expect(escapeInlineMarkerText("Cmd+]")).toBe("Cmd+\\]");
+  expect(escapeInlineMarkerText("a|b]c")).toBe("a\\|b\\]c");
+  expect(escapeInlineMarkerText("a\\]b")).toBe("a\\]b");
+
+  const codec = await createArticleCodec();
+  const kbdMark = codec.schema.marks.kbd.create();
+  const badgeMark = codec.schema.marks.badge.create({ type: "brand" });
+  const doc = codec.schema.nodes.doc.create(null, [
+    codec.schema.nodes.paragraph.create(null, [
+      codec.schema.text("Cmd+]", [kbdMark]),
+      codec.schema.text(" "),
+      codec.schema.text("A|B]", [badgeMark]),
+    ]),
+  ]);
+  const serialized = codec.serialize(doc);
+  expect(serialized).toContain("[[kbd:Cmd+\\]]]");
+  expect(serialized).toContain("[badge:brand|A\\|B\\]]");
+});
+
+test("parses empty-body callout and articleCard without violating block+ content", async () => {
+  const codec = await createArticleCodec();
+  const doc = codec.parse("> [!NOTE]\n\n> [!INTRO] 仅标题");
+  expect(doc.childCount).toBe(2);
+  expect(doc.child(0).type.name).toBe("callout");
+  expect(doc.child(0).childCount).toBe(1);
+  expect(doc.child(1).type.name).toBe("articleCard");
+  expect(doc.child(1).childCount).toBe(1);
 });

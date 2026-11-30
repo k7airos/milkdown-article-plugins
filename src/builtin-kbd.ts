@@ -1,12 +1,24 @@
 import { $markSchema, $remark } from "@milkdown/kit/utils";
 import type { WechatMarkdownPlugin, WechatElementRenderer } from "./types.js";
 
+const KBD_CONTAINER_TYPES = new Set([
+  "paragraph",
+  "listItem",
+  "heading",
+  "tableCell",
+  "strong",
+  "emphasis",
+  "delete",
+  "link",
+  "blockquote",
+]);
+
 /** Remark plugin to match [[kbd:Key]] syntax. */
 export function remarkKbd() {
   return (tree: any) => {
     function visit(node: any) {
       if (!node || typeof node !== "object") return;
-      if (node.type === "paragraph" || node.type === "listItem" || node.type === "heading") {
+      if (KBD_CONTAINER_TYPES.has(node.type)) {
         if (Array.isArray(node.children)) {
           const newChildren: any[] = [];
           for (const child of node.children) {

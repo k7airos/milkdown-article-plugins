@@ -4,6 +4,13 @@ import { createArticleNodeView } from "./editor-view.js";
 
 export type ArticleCardType = "intro" | "cta";
 
+const ALLOWED_CARD_TYPES = new Set<ArticleCardType>(["intro", "cta"]);
+
+function normalizeCardType(raw: string | null | undefined): ArticleCardType {
+  const normalized = (raw ?? "").trim().toLowerCase() as ArticleCardType;
+  return ALLOWED_CARD_TYPES.has(normalized) ? normalized : "intro";
+}
+
 /** Helper: detect if a paragraph inside an INTRO card is author/meta information */
 function isMetaParagraph(text: string): boolean {
   const trimmed = text.trim();
@@ -49,6 +56,9 @@ export function remarkArticleCards() {
               } else if (!firstText.value.trim() && firstParagraph.children.length === 1) {
                 node.children.shift();
               }
+              if (node.children.length === 0) {
+                node.children.push({ type: "paragraph", children: [] });
+              }
 
               node.type = "articleCard";
               node.cardType = cardType;
@@ -80,7 +90,7 @@ const articleCardSchema = $nodeSchema("articleCard", () => ({
         tag: "section[data-wechat-node='article-card']",
         contentElement: (dom) => (dom as HTMLElement).querySelector<HTMLElement>("[data-article-content]") || dom as HTMLElement,
         getAttrs: (dom) => ({
-          type: (dom as HTMLElement).getAttribute("data-card-type") || "intro",
+          type: normalizeCardType((dom as HTMLElement).getAttribute("data-card-type")),
           title: (dom as HTMLElement).getAttribute("data-card-title") || "",
         }),
       },
@@ -99,7 +109,7 @@ const articleCardSchema = $nodeSchema("articleCard", () => ({
       match: (node) => node.type === "articleCard",
       runner: (state, node, type) => {
         state.openNode(type, {
-          type: node.cardType || "intro",
+          type: normalizeCardType(node.cardType as string | undefined),
           title: node.customTitle || "",
         });
         state.next(node.children);
@@ -129,7 +139,7 @@ export const articleCardWechatRenderer: WechatElementRenderer = {
   kind: "article-card",
   selector: 'section[data-wechat-node="article-card"]',
   prepare(element, context) {
-    const type = (element.getAttribute("data-card-type") || "intro") as ArticleCardType;
+    const type = normalizeCardType(element.getAttribute("data-card-type"));
     const customTitle = element.getAttribute("data-card-title") || "";
 
     if (type === "intro") {

@@ -48,6 +48,13 @@ export const CALLOUT_PRESETS: Record<string, CalloutMeta> = {
   },
 };
 
+const ALLOWED_CALLOUT_TYPES = new Set(Object.keys(CALLOUT_PRESETS));
+
+function normalizeCalloutType(raw: string | null | undefined): string {
+  const normalized = (raw ?? "").trim().toLowerCase();
+  return ALLOWED_CALLOUT_TYPES.has(normalized) ? normalized : "note";
+}
+
 /** Remark AST plugin: transforms GFM alert blockquote into callout node. */
 export function remarkCallout() {
   return (tree: any) => {
@@ -73,6 +80,9 @@ export function remarkCallout() {
                 firstParagraph.children.shift();
               } else if (!firstText.value.trim() && firstParagraph.children.length === 1) {
                 node.children.shift();
+              }
+              if (node.children.length === 0) {
+                node.children.push({ type: "paragraph", children: [] });
               }
               node.type = "callout";
               node.calloutType = rawType;
@@ -104,7 +114,7 @@ const calloutSchema = $nodeSchema("callout", () => ({
         tag: "section[data-wechat-node='callout']",
         contentElement: (dom) => (dom as HTMLElement).querySelector<HTMLElement>("[data-article-content]") || dom as HTMLElement,
         getAttrs: (dom) => ({
-          type: (dom as HTMLElement).getAttribute("data-callout-type") || "note",
+          type: normalizeCalloutType((dom as HTMLElement).getAttribute("data-callout-type")),
           title: (dom as HTMLElement).getAttribute("data-callout-title") || "",
         }),
       },
@@ -123,7 +133,7 @@ const calloutSchema = $nodeSchema("callout", () => ({
       match: (node) => node.type === "callout",
       runner: (state, node, type) => {
         state.openNode(type, {
-          type: node.calloutType || "note",
+          type: normalizeCalloutType(node.calloutType as string | undefined),
           title: node.customTitle || "",
         });
         state.next(node.children);
@@ -153,10 +163,12 @@ export const calloutWechatRenderer: WechatElementRenderer = {
   kind: "callout",
   selector: 'section[data-wechat-node="callout"]',
   prepare(element, context) {
-    const type = element.getAttribute("data-callout-type") || "note";
+    const type = normalizeCalloutType(element.getAttribute("data-callout-type"));
     const customTitleAttr = element.getAttribute("data-callout-title");
-    const configuredPreset = context.structure?.calloutPresets?.[type];
-    const basePreset = CALLOUT_PRESETS[type] || CALLOUT_PRESETS.note;
+    const calloutPresets = context.structure?.calloutPresets;
+    const configuredPreset =
+      calloutPresets && Object.hasOwn(calloutPresets, type) ? calloutPresets[type] : undefined;
+    const basePreset = Object.hasOwn(CALLOUT_PRESETS, type) ? CALLOUT_PRESETS[type] : CALLOUT_PRESETS.note;
     const preset = {
       ...basePreset,
       ...configuredPreset,
@@ -167,7 +179,7 @@ export const calloutWechatRenderer: WechatElementRenderer = {
 
     if (customTitleAttr && customTitleAttr.trim()) {
       const trimmed = customTitleAttr.trim();
-      const emojiMatch = trimmed.match(/^((?:(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})\uFE0F?)+)\s*(.*)$/u);
+      const emojiMatch = trimmed.match(/^((?:[\p{Extended_Pictographic}\p{Emoji_Presentation}]\uFE0F?)+)\s*(.*)$/u);
       if (emojiMatch) {
         iconText = emojiMatch[1];
         titleText = emojiMatch[2].trim() || preset.title;
@@ -208,8 +220,8 @@ export const calloutWechatRenderer: WechatElementRenderer = {
     element.prepend(header);
   },
   finalize(element) {
-    const type = element.getAttribute("data-callout-type") || "note";
-    const preset = CALLOUT_PRESETS[type] || CALLOUT_PRESETS.note;
+    const type = normalizeCalloutType(element.getAttribute("data-callout-type"));
+    const preset = Object.hasOwn(CALLOUT_PRESETS, type) ? CALLOUT_PRESETS[type] : CALLOUT_PRESETS.note;
     if (element.style) {
       element.style.borderLeftColor = preset.borderColor;
       element.style.backgroundColor = preset.bgColor;

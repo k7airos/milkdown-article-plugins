@@ -1,12 +1,24 @@
 import { $markSchema, $remark } from "@milkdown/kit/utils";
 import type { WechatMarkdownPlugin, WechatElementRenderer } from "./types.js";
 
+const BADGE_CONTAINER_TYPES = new Set([
+  "paragraph",
+  "listItem",
+  "heading",
+  "tableCell",
+  "strong",
+  "emphasis",
+  "delete",
+  "link",
+  "blockquote",
+]);
+
 /** Remark plugin to match [badge:type|text] syntax. */
 export function remarkBadge() {
   return (tree: any) => {
     function visit(node: any) {
       if (!node || typeof node !== "object") return;
-      if (node.type === "paragraph" || node.type === "listItem" || node.type === "heading") {
+      if (BADGE_CONTAINER_TYPES.has(node.type)) {
         if (Array.isArray(node.children)) {
           const newChildren: any[] = [];
           for (const child of node.children) {

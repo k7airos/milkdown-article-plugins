@@ -7,7 +7,7 @@ import {
   getCombinedWechatRenderers,
   registerPlugin,
 } from "./registry";
-import { remarkCallout } from "./builtin-callout";
+import { remarkCallout, calloutWechatRenderer } from "./builtin-callout";
 import { remarkKbd } from "./builtin-kbd";
 import { remarkBadge } from "./builtin-badge";
 import { remarkArticleCards, articleCardWechatRenderer } from "./builtin-article-cards";
@@ -487,5 +487,136 @@ describe("wechat-preview plugins system", () => {
     expect(badge.attributes["data-wechat-node"]).toBe("card-eyebrow-badge");
     expect(badge.children[0].textContent).toBe("✨");
     expect(badge.children[1].textContent).toBe("互动交流");
+  });
+
+  test("remarkBadge and remarkKbd traverse phrasing containers (tableCell, strong, emphasis, delete, link, blockquote)", () => {
+    for (const containerType of ["tableCell", "strong", "emphasis", "delete", "link", "blockquote"]) {
+      const badgeTree = {
+        type: "root",
+        children: [{ type: containerType, children: [{ type: "text", value: "状态 [badge:success|正常]" }] }],
+      };
+      remarkBadge()(badgeTree);
+      expect(badgeTree.children[0].children.some((c: any) => c.type === "badge" && c.badgeType === "success")).toBe(true);
+
+      const kbdTree = {
+        type: "root",
+        children: [{ type: containerType, children: [{ type: "text", value: "按下 [[kbd:Esc]]" }] }],
+      };
+      remarkKbd()(kbdTree);
+      expect(kbdTree.children[0].children.some((c: any) => c.type === "kbd")).toBe(true);
+    }
+  });
+
+  test("remarkCallout and remarkArticleCards insert empty paragraph when stripping [!TAG] leaves 0 children", () => {
+    const calloutTree: any = {
+      type: "root",
+      children: [
+        {
+          type: "blockquote",
+          children: [{ type: "paragraph", children: [{ type: "text", value: "[!NOTE]" }] }],
+        },
+      ],
+    };
+    remarkCallout()(calloutTree);
+    expect(calloutTree.children[0].type).toBe("callout");
+    expect(calloutTree.children[0].children).toEqual([{ type: "paragraph", children: [] }]);
+
+    const cardTree: any = {
+      type: "root",
+      children: [
+        {
+          type: "blockquote",
+          children: [{ type: "paragraph", children: [{ type: "text", value: "[!INTRO] 仅标题" }] }],
+        },
+      ],
+    };
+    remarkArticleCards()(cardTree);
+    expect(cardTree.children[0].type).toBe("articleCard");
+    expect(cardTree.children[0].children).toEqual([{ type: "paragraph", children: [] }]);
+  });
+
+  test("calloutWechatRenderer and articleCardWechatRenderer allowlist types and use Object.hasOwn for presets", () => {
+    const mockDocument: any = {
+      createElement: (tag: string) => {
+        const el = {
+          tagName: tag,
+          className: "",
+          style: {} as Record<string, string>,
+          attributes: {} as Record<string, string>,
+          children: [] as any[],
+          textContent: "",
+          setAttribute: (name: string, val: string) => { el.attributes[name] = val; },
+          appendChild: (c: any) => { el.children.push(c); },
+          prepend: (c: any) => { el.children.unshift(c); },
+          querySelectorAll: () => [],
+        };
+        return el;
+      },
+    };
+
+    const proto = { note: { title: "原型污染标题", icon: "💀" } };
+    const inheritedPresets = Object.create(proto);
+
+    for (const badType of ["toString", "constructor", "evil-type"]) {
+      const calloutEl: any = {
+        attributes: { "data-callout-type": badType },
+        children: [],
+        style: {} as Record<string, string>,
+        getAttribute: (name: string) => calloutEl.attributes[name],
+        prepend: (c: any) => { calloutEl.children.unshift(c); },
+      };
+      calloutWechatRenderer.prepare?.(calloutEl, {
+        document: mockDocument,
+        structure: { calloutPresets: inheritedPresets },
+      } as any);
+      const header = calloutEl.children[0];
+      expect(header.children[0].textContent).toBe("💡");
+      expect(header.children[1].textContent).toBe("提示");
+
+      calloutWechatRenderer.finalize?.(calloutEl, { document: mockDocument } as any);
+      expect(calloutEl.style.borderLeftColor).toBe("#3b82f6");
+    }
+
+    const cardEl: any = {
+      attributes: { "data-card-type": "unknown-injected" },
+      children: [],
+      getAttribute: (name: string) => cardEl.attributes[name],
+      prepend: (c: any) => { cardEl.children.unshift(c); },
+      querySelectorAll: () => [],
+    };
+    articleCardWechatRenderer.prepare?.(cardEl, { document: mockDocument } as any);
+    expect(cardEl.children[0].children[0].children[0].textContent).toBe("📖");
+    expect(cardEl.children[0].children[0].children[1].textContent).toBe("导读 · READING GUIDE");
+  });
+
+  test("calloutWechatRenderer handles long repeated emoji titles linearly without backtracking", () => {
+    const mockDocument: any = {
+      createElement: (tag: string) => {
+        const el = {
+          tagName: tag,
+          className: "",
+          style: {} as Record<string, string>,
+          attributes: {} as Record<string, string>,
+          children: [] as any[],
+          textContent: "",
+          setAttribute: (name: string, val: string) => { el.attributes[name] = val; },
+          appendChild: (c: any) => { el.children.push(c); },
+          prepend: (c: any) => { el.children.unshift(c); },
+        };
+        return el;
+      },
+    };
+    const manyEmojis = "✨".repeat(40);
+    const calloutEl: any = {
+      attributes: { "data-callout-type": "tip", "data-callout-title": `${manyEmojis} 标题` },
+      children: [],
+      getAttribute: (name: string) => calloutEl.attributes[name],
+      prepend: (c: any) => { calloutEl.children.unshift(c); },
+    };
+    const start = performance.now();
+    calloutWechatRenderer.prepare?.(calloutEl, { document: mockDocument } as any);
+    expect(performance.now() - start).toBeLessThan(100);
+    expect(calloutEl.children[0].children[0].textContent).toBe(manyEmojis);
+    expect(calloutEl.children[0].children[1].textContent).toBe("标题");
   });
 });
